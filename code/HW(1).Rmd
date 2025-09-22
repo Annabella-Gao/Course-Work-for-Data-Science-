@@ -1,0 +1,95 @@
+---
+title: "HW1 Data Science"
+output:
+  pdf_document: default
+  html_document: default
+date: "2025-09-13"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+```{R}
+# --- Setup ----
+packages <- c("tidyverse", "knitr")
+to_install <- setdiff(packages, rownames(installed.packages()))
+if (length(to_install)) install.packages(to_install, repos = "https://cloud.r-project.org")
+library(tidyverse); library(knitr)
+
+# --- Load data ----
+df <- read.csv("/Users/gaojingge/Desktop/25fall/Data Science/diabetes.csv", stringsAsFactors = FALSE)
+mv_cols <- c("Glucose","BloodPressure","SkinThickness","Insulin","BMI")
+stopifnot(all(mv_cols %in% names(df)), "Outcome" %in% names(df))
+
+# 0=No Diabetes, 1=Diabetes
+df <- df %>%
+  mutate(Outcome = factor(Outcome, levels = c(0,1), labels = c("No Diabetes","Diabetes")))
+miss_ind <- df %>%
+  transmute(across(all_of(mv_cols), ~ .x == 0, .names = "{.col}_is0"))
+
+# calculate missing value
+df$n_miss_in_5 <- rowSums(miss_ind)
+
+# Plot  ---- (a)  ----
+p_a <- df %>%
+  count(n_miss_in_5) %>%
+  ggplot(aes(x = n_miss_in_5, y = n)) +
+  geom_col() +
+  geom_text(aes(label = n), vjust = -0.3, size = 3) +
+  scale_x_continuous(breaks = 0:5) +
+  labs(
+    title = "(a) Missing count per record",
+    x = "Number of missing values in a record (within the 5 fields)",
+    y = "Number of records"
+  ) +
+  theme_bw()
+
+print(p_a)
+ggsave("q1a_missing_per_record.png", p_a, width = 7, height = 4.5, dpi = 300)
+
+# (b) Outcome 
+plot_by_outcome <- function(outcome_label) {
+  df %>% filter(Outcome == outcome_label) %>%
+    count(n_miss_in_5) %>%
+    ggplot(aes(x = n_miss_in_5, y = n)) +
+    geom_col() +
+    geom_text(aes(label = n), vjust = -0.3, size = 3) +
+    scale_x_continuous(breaks = 0:5) +
+    labs(
+      title = paste0("(b) Missing count per record — ", outcome_label),
+      x = "Number of missing values in a record (within the 5 fields)",
+      y = "Number of records"
+    ) +
+    theme_bw()
+}
+
+p_b0 <- plot_by_outcome("No Diabetes")
+p_b1 <- plot_by_outcome("Diabetes")
+
+print(p_b0); ggsave("q1b_missing_per_record_NoDiabetes.png", p_b0, width = 7, height = 4.5, dpi = 300)
+print(p_b1); ggsave("q1b_missing_per_record_Diabetes.png", p_b1, width = 7, height = 4.5, dpi = 300)
+
+# (c) P(X=0 | Y=0) 
+# P(Y)
+denoms <- sapply(mv_cols, function(y) sum(df[[y]] == 0, na.rm = TRUE))
+# P(X,Y)
+num_mat <- outer(
+  mv_cols, mv_cols,
+  Vectorize(function(x, y) sum(df[[x]] == 0 & df[[y]] == 0, na.rm = TRUE))
+)
+# P(X=0 | Y=0) = count(X==0 & Y==0) / count(Y==0)
+prob_mat <- sweep(num_mat, 2, denoms, FUN = "/")
+dimnames(prob_mat) <- list(X = mv_cols, Y = mv_cols)
+prob_mat[is.nan(prob_mat)] <- NA_real_
+
+# Output
+prob_tbl <- as.data.frame(prob_mat, check.names = FALSE) |>
+  tibble::rownames_to_column("X") |>
+  dplyr::mutate(dplyr::across(where(is.numeric), ~ round(.x, 3)))
+
+knitr::kable(prob_tbl, align = "r",
+             caption = "(c) Conditional probabilities P(X=0 | Y=0)")
+
+write.csv(round(prob_mat, 6), "q1c_P_X0_given_Y0.csv", row.names = TRUE)
+          
+```
